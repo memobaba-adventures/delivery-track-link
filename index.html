@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1d5c45">
+<title>تتبع الأوردر</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;background:#f2f5f3;color:#1f2a24;
+    font-family:system-ui,-apple-system,"Segoe UI",Tahoma,"Noto Naskh Arabic","Noto Sans Arabic",Arial,sans-serif;
+    font-size:16px;line-height:1.7}
+  .wrap{max-width:520px;margin:0 auto;padding:0 0 28px}
+  .top{background:#1d5c45;color:#fff;padding:16px 18px 18px;border-radius:0 0 18px 18px}
+  .top .shop{font-size:14px;opacity:.85;margin-bottom:2px;min-height:1px}
+  .top h1{margin:0;font-size:21px;font-weight:700}
+  .status{margin-top:12px;display:flex;align-items:center;gap:10px;background:#fff;color:#1f2a24;border-radius:14px;padding:14px 16px}
+  .dot{width:14px;height:14px;border-radius:50%;background:#2e7d5b;flex:0 0 auto}
+  .status b{font-size:18px;display:block}
+  .status small{color:#5b6b62;font-size:13px}
+  .card{background:#fff;margin:12px 14px 0;border-radius:16px;padding:14px 16px;box-shadow:0 1px 2px #0000000d}
+  .card h2{margin:0 0 8px;font-size:15px;color:#5b6b62;font-weight:600}
+  .big{font-size:19px;font-weight:700}
+  .row{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid #eef2f0}
+  .row:last-child{border-bottom:0}
+  .row span:first-child{color:#5b6b62}
+  .row span:last-child{font-weight:600;text-align:left}
+  .banner{margin:12px 14px 0;border-radius:14px;padding:12px 14px;font-size:15px;line-height:1.8}
+  .banner.warn{background:#fdf1e7;border:1px solid #f0c9a8;color:#8a4b16}
+  .banner.bad{background:#fdecea;border:1px solid #f3b7b1;color:#a32a1e}
+  .banner.ok{background:#e7f1ec;border:1px solid #bfd8cb;color:#1d5c45}
+  #map{position:relative;height:240px;border-radius:14px;overflow:hidden;background:#e8ece9;margin-top:4px}
+  #map img.tile{position:absolute;width:256px;height:256px;user-select:none;-webkit-user-drag:none}
+  .pin{position:absolute;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;border:3px solid #fff;
+    box-shadow:0 1px 6px #0006;background:#1d5c45;z-index:3}
+  .pin.dest{background:#c2410c}
+  .pin.stale{background:#8a8f8c;border-color:#e6e9e7}
+  .pin .lbl{position:absolute;top:-26px;right:-14px;white-space:nowrap;background:#1f2a24e6;color:#fff;
+    font-size:12px;padding:2px 7px;border-radius:8px}
+  .maptag{position:absolute;bottom:4px;left:6px;font-size:10px;color:#3b4a42;background:#ffffffcc;padding:1px 5px;border-radius:6px;z-index:4}
+  .steps{display:flex;gap:6px;margin-top:6px}
+  .steps div{flex:1;text-align:center;font-size:11.5px;color:#8b978f}
+  .steps div i{display:block;height:5px;border-radius:3px;background:#dfe6e1;margin-bottom:5px}
+  .steps div.on{color:#1d5c45;font-weight:700}
+  .steps div.on i{background:#1d5c45}
+  .foot{text-align:center;color:#8b978f;font-size:12.5px;margin:18px 14px 0;line-height:1.9}
+  .btn{display:block;width:100%;margin-top:10px;padding:13px;border-radius:12px;border:0;background:#1d5c45;color:#fff;
+    font-size:16px;font-family:inherit;font-weight:600}
+  .btn.grey{background:#e7ebe9;color:#1f2a24}
+  .center{text-align:center;padding:34px 20px}
+  .center .em{font-size:34px;margin-bottom:6px}
+  a{color:#1d5c45}
+  .hide{display:none !important}
+</style>
+</head>
+<body>
+<div class="wrap" id="wrap">
+  <div class="top">
+    <div class="shop" id="shop"></div>
+    <h1>تتبع أوردرك</h1>
+  </div>
+  <div id="body"><div class="center">جاري التحميل...</div></div>
+</div>
+<script>
+(function(){
+  "use strict";
+  var Q = {};
+  location.search.replace(/^\?/, "").split("&").forEach(function(kv){
+    if (!kv) return; var i = kv.indexOf("="); var k = i < 0 ? kv : kv.slice(0, i);
+    Q[decodeURIComponent(k)] = decodeURIComponent((i < 0 ? "" : kv.slice(i + 1)).replace(/\+/g, " "));
+  });
+  var P = Q.p || "", K = Q.k || "", T = Q.t || "";
+  var body = document.getElementById("body");
+  var shopEl = document.getElementById("shop");
+  var ST = {
+    sent:      { t: "المطعم بيجهز أوردرك", s: "هنبلغك أول ما الدليفري ياخد الأوردر", step: 0 },
+    accepted:  { t: "الدليفري في الطريق إليك", s: "الأوردر مع الدليفري دلوقتي", step: 1 },
+    arrived:   { t: "الدليفري وصل عندك", s: "الدليفري مستني عند العنوان", step: 2 },
+    delivered: { t: "الأوردر اتسلّم", s: "بالهنا والشفا", step: 3 },
+    returned:  { t: "الأوردر خلص", s: "شكرًا لطلبك من عندنا", step: 4 }
+  };
+  var STEPS = ["المطعم", "قبل الدليفري", "وصل للعميل", "سلّم"];
+  var LIVE_MS = 60000;      // up to a minute: still live
+  var STALE_MS = 120000;    // past two minutes: not live any more
+  var doc = null, lastOk = 0, fails = 0, timer = null, ticker = null, lastFetchAt = 0;
+
+  function el(tag, cls, text){ var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function val(v){
+    if (!v) return null;
+    if (v.stringValue !== undefined) return v.stringValue;
+    if (v.integerValue !== undefined) return +v.integerValue;
+    if (v.doubleValue !== undefined) return v.doubleValue;
+    if (v.booleanValue !== undefined) return v.booleanValue;
+    if (v.timestampValue !== undefined) return Date.parse(v.timestampValue);
+    return null;
+  }
+  function fields(j){
+    var o = {}, f = (j && j.fields) || {};
+    for (var k in f) o[k] = val(f[k]);
+    return o;
+  }
+  function hav(a, b){
+    var R = 6371, toR = Math.PI / 180, dLat = (b.lat - a.lat) * toR, dLon = (b.lon - a.lon) * toR;
+    var x = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(a.lat * toR) * Math.cos(b.lat * toR) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 2 * R * Math.asin(Math.sqrt(x));
+  }
+  function clock(ms){ try { return new Date(ms).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" }); } catch(e){ var d = new Date(ms); return d.getHours() + ":" + ("0" + d.getMinutes()).slice(-2); } }
+  function ago(ms){
+    var s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+    if (s < 10) return "ثواني";
+    if (s < 60) return s + " ثانية";
+    var m = Math.round(s / 60);
+    if (m < 60) return m + " دقيقة";
+    var h = Math.floor(m / 60);
+    return h + " ساعة" + (m % 60 ? " و" + (m % 60) + " دقيقة" : "");
+  }
+
+  // ---------- map: plain OSM tiles, no library ----------
+  function lon2x(lon, z){ return (lon + 180) / 360 * Math.pow(2, z); }
+  function lat2y(lat, z){ var r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * Math.pow(2, z); }
+  function x2lon(x, z){ return x / Math.pow(2, z) * 360 - 180; }
+  function y2lat(y, z){ var n = Math.PI - 2 * Math.PI * y / Math.pow(2, z); return 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))); }
+
+  function drawMap(host, pts, stale){
+    host.innerHTML = "";
+    if (!pts.length) return;
+    var w = host.clientWidth || 320, h = host.clientHeight || 240, pad = 46, z = 16;
+    if (pts.length > 1) {
+      for (z = 17; z >= 11; z--) {
+        var xs = pts.map(function(p){ return lon2x(p.lon, z) * 256; }), ys = pts.map(function(p){ return lat2y(p.lat, z) * 256; });
+        if (Math.max.apply(null, xs) - Math.min.apply(null, xs) < w - pad && Math.max.apply(null, ys) - Math.min.apply(null, ys) < h - pad) break;
+      }
+      z = Math.max(11, Math.min(17, z));
+    }
+    var lat0 = pts.reduce(function(a, p){ return a + p.lat; }, 0) / pts.length;
+    var lon0 = pts.reduce(function(a, p){ return a + p.lon; }, 0) / pts.length;
+    var cx = lon2x(lon0, z) * 256, cy = lat2y(lat0, z) * 256;
+    var left = cx - w / 2, top = cy - h / 2;
+    var tx0 = Math.floor(left / 256), ty0 = Math.floor(top / 256);
+    var tx1 = Math.floor((left + w) / 256), ty1 = Math.floor((top + h) / 256);
+    var n = Math.pow(2, z), shown = 0;
+    for (var tx = tx0; tx <= tx1; tx++) for (var ty = ty0; ty <= ty1; ty++) {
+      if (ty < 0 || ty >= n) continue;
+      var img = document.createElement("img");
+      img.className = "tile"; img.alt = "";
+      img.style.left = (tx * 256 - left) + "px"; img.style.top = (ty * 256 - top) + "px";
+      img.referrerPolicy = "no-referrer";
+      img.onload = function(){ shown++; };
+      img.onerror = function(){ this.style.display = "none"; };
+      img.src = "https://tile.openstreetmap.org/" + z + "/" + (((tx % n) + n) % n) + "/" + ty + ".png";
+      host.appendChild(img);
+    }
+    pts.forEach(function(p){
+      var px = lon2x(p.lon, z) * 256 - left, py = lat2y(p.lat, z) * 256 - top;
+      if (px < -30 || px > w + 30 || py < -30 || py > h + 30) return;
+      var pin = el("div", "pin" + (p.cls ? " " + p.cls : "") + (stale && p.cls !== "dest" ? " stale" : ""));
+      pin.style.left = px + "px"; pin.style.top = py + "px";
+      if (p.label) pin.appendChild(el("span", "lbl", p.label));
+      host.appendChild(pin);
+    });
+    var tag = el("div", "maptag", "© OpenStreetMap");
+    host.appendChild(tag);
+    setTimeout(function(){
+      if (!shown) {
+        host.innerHTML = "";
+        var msg = el("div", "", "الخريطة مش راضية تتحمل. آخر موقع: " + lat0.toFixed(4) + ", " + lon0.toFixed(4));
+        msg.style.cssText = "padding:16px;color:#5b6b62;font-size:14px;text-align:center";
+        host.appendChild(msg);
+        var a = el("a", "", "افتح الموقع في خرائط جوجل");
+        a.href = "https://maps.google.com/?q=" + lat0 + "," + lon0; a.style.cssText = "display:block;text-align:center;font-size:14px;padding-bottom:12px";
+        host.appendChild(a);
+      }
+    }, 6000);
+  }
+
+  // ---------- render ----------
+  function render(){
+    if (!doc) return;
+    var st = ST[doc.status] || ST.sent;
+    var now = Date.now();
+    var at = doc.at || 0;
+    var age = at ? now - at : null;
+    var stale = age != null && age > STALE_MS;
+    var warm = age != null && age > LIVE_MS && age <= STALE_MS;
+    var closed = !!doc.closed;
+
+    body.innerHTML = "";
+    if (doc.restaurant) shopEl.textContent = doc.restaurant;
+
+    var sc = el("div", "status");
+    var dot = el("div", "dot");
+    if (stale) dot.style.background = "#8a8f8c";
+    else if (warm) dot.style.background = "#d97706";
+    sc.appendChild(dot);
+    var txt = el("div");
+    txt.appendChild(el("b", "", st.t));
+    txt.appendChild(el("small", "", st.s));
+    sc.appendChild(txt);
+    body.appendChild(sc);
+
+    if (closed) {
+      var ok = el("div", "banner ok", "الأوردر اتسلّم وخلص. شكرًا لطلبك من " + (doc.restaurant || "عندنا") + ".");
+      body.appendChild(ok);
+    } else if (stale) {
+      body.appendChild(el("div", "banner bad", "الدليفري مش متصل بالنت دلوقتي. آخر موقع وصلك الساعة " + clock(at) + " (قبل " + ago(at) + "). المكان اللي على الخريطة هو آخر مكان اتسجل، مش مكانه دلوقتي."));
+    } else if (warm) {
+      body.appendChild(el("div", "banner warn", "آخر تحديث للموقع كان قبل " + ago(at) + ". بنستنى الدليفري يبعت موقعه تاني."));
+    }
+
+    if (!closed) {
+      var steps = el("div", "card");
+      var sb = el("div", "steps");
+      STEPS.forEach(function(nm, i){
+        var d = el("div", (doc.status === "returned" ? 4 : st.step) >= i ? "on" : "");
+        d.appendChild(el("i"));
+        d.appendChild(document.createTextNode(nm));
+        sb.appendChild(d);
+      });
+      steps.appendChild(sb);
+      body.appendChild(steps);
+    }
+
+    var info = el("div", "card");
+    info.appendChild(el("h2", "", "الوقت والمكان"));
+    var etaRow = null;
+    if (!closed && doc.minPerKm > 0 && doc.lat && doc.destLat) {
+      var rem = hav({ lat: doc.lat, lon: doc.lon }, { lat: doc.destLat, lon: doc.destLon }) * 1.35;
+      var m = Math.max(1, Math.round(rem * doc.minPerKm));
+      var eta = now + m * 60000;
+      etaRow = ["متوقع يوصل", "حوالي " + clock(eta) + " (فاضل " + m + " دقيقة)"];
+      info.appendChild(row("المسافة الباقية", "حوالي " + rem.toFixed(1) + " كم"));
+    }
+    if (!closed && doc.arriveBefore) info.appendChild(row("المطعم قال قبل", clock(doc.arriveBefore)));
+    if (etaRow && !stale) info.appendChild(row(etaRow[0], etaRow[1]));
+    if (!closed && stale) info.appendChild(row("الوقت المتوقع", "مش معروف دلوقتي"));
+    info.appendChild(row("آخر تحديث للموقع", at ? (stale ? "آخر موقع الساعة " + clock(at) : "قبل " + ago(at)) : "لسه ما وصلناش موقع الدليفري"));
+    if (doc.driver) info.appendChild(row("الدليفري", doc.driver));
+    body.appendChild(info);
+
+    if (doc.lat && !closed) {
+      var mc = el("div", "card");
+      mc.appendChild(el("h2", "", "مكان الدليفري" + (stale ? " (آخر موقع معروف)" : "")));
+      var map = el("div"); map.id = "map";
+      mc.appendChild(map);
+      body.appendChild(mc);
+      var pts = [{ lat: doc.lat, lon: doc.lon, label: stale ? "آخر موقع" : "الدليفري" }];
+      if (doc.destLat) pts.push({ lat: doc.destLat, lon: doc.destLon, cls: "dest", label: "عنوانك" });
+      drawMap(map, pts, stale);
+    }
+
+    var foot = el("div", "foot");
+    foot.appendChild(document.createTextNode("الصفحة دي بتتحدث لوحدها. لو حصلت مشكلة كلم المطعم مباشرة."));
+    body.appendChild(foot);
+
+    if (!closed) {
+      var btn = el("button", "btn grey", "تحديث دلوقتي");
+      btn.onclick = function(){ btn.textContent = "..."; fetchDoc(true).then(function(){ btn.textContent = "تحديث دلوقتي"; }); };
+      body.appendChild(btn);
+    }
+  }
+  function row(a, b){ var r = el("div", "row"); r.appendChild(el("span", "", a)); r.appendChild(el("span", "", b)); return r; }
+
+  // ---------- data ----------
+  function url(){
+    return "https://firestore.googleapis.com/v1/projects/" + encodeURIComponent(P) +
+      "/databases/(default)/documents/track/" + encodeURIComponent(T) + "?key=" + encodeURIComponent(K);
+  }
+  function fetchDoc(manual){
+    if (!P || !T || !K) return Promise.resolve();
+    lastFetchAt = Date.now();
+    return fetch(url(), { cache: "no-store" }).then(function(r){
+      if (r.status === 404) { notFound(); return null; }
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).then(function(j){
+      if (!j) return;
+      fails = 0; lastOk = Date.now();
+      var next = fields(j);
+      var changed = !doc || JSON.stringify(next) !== JSON.stringify(doc);
+      doc = next;
+      if (changed) render(); else updateTicker();
+      if (doc.closed) stop();
+    }).catch(function(){
+      fails++;
+      if (fails === 1 && doc) { render(); }
+      if (fails >= 2 && !doc) showNetError();
+      else if (fails >= 2 && doc) {
+        if (!document.getElementById("netwarn")) {
+          var b = el("div", "banner warn", "مفيش نت عندك أو الصفحة مش قادرة توصل. بنحاول تاني لوحدنا.");
+          b.id = "netwarn";
+          body.insertBefore(b, body.firstChild);
+        }
+      }
+    });
+  }
+  function updateTicker(){
+    var s = document.querySelectorAll(".row");
+    if (doc && doc.at) {
+      for (var i = 0; i < s.length; i++) {
+        if (s[i].firstChild && s[i].firstChild.textContent === "آخر تحديث للموقع") {
+          var age = Date.now() - doc.at;
+          s[i].lastChild.textContent = age > STALE_MS ? "آخر موقع الساعة " + clock(doc.at) : "قبل " + ago(doc.at);
+        }
+      }
+    }
+  }
+  function notFound(){
+    stop();
+    body.innerHTML = "";
+    var c = el("div", "center");
+    c.appendChild(el("div", "em", "🔎"));
+    c.appendChild(el("div", "big", "مفيش أوردر بالرابط ده"));
+    c.appendChild(el("div", "", "اتأكد إن اللينك كامل زي ما وصلك، أو كلم المطعم يبعتهولك تاني."));
+    body.appendChild(c);
+  }
+  function showNetError(){
+    body.innerHTML = "";
+    var c = el("div", "center");
+    c.appendChild(el("div", "em", "📶"));
+    c.appendChild(el("div", "big", "مش قادرين نوصل للبيانات"));
+    c.appendChild(el("div", "", "اتأكد إن فيه نت على الموبايل، وبعدين اضغط تحديث."));
+    var b = el("button", "btn", "حاول تاني");
+    b.onclick = function(){ b.textContent = "..."; fetchDoc(true); };
+    c.appendChild(b);
+    body.appendChild(c);
+  }
+  function stop(){ if (timer) { clearInterval(timer); timer = null; } }
+
+  if (!P || !T || !K) {
+    body.innerHTML = "";
+    var c = el("div", "center");
+    c.appendChild(el("div", "em", "🔗"));
+    c.appendChild(el("div", "big", "اللينك ناقص"));
+    c.appendChild(el("div", "", "اللينك لازم يكون كامل. اطلب من المطعم يبعتهولك تاني."));
+    body.appendChild(c);
+  } else {
+    fetchDoc();
+    timer = setInterval(function(){
+      if (document.hidden) return;
+      if (Date.now() - lastFetchAt < 8000) return;
+      fetchDoc();
+    }, 10000);
+    ticker = setInterval(function(){ if (doc && !doc.closed) { updateTicker(); if (Date.now() - lastFetchAt > 15000) render(); } }, 5000);
+  }
+})();
+</script>
+</body>
+</html>
